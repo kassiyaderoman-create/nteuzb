@@ -47,3 +47,18 @@ Production deploy’da `sync-catalog` har ikki soatda The Hidden Gaming Lair ro�
 - `sync-catalog-facts` har soatda navbatdagi sakkiz yozuvning manbada mavjud darajasi, elementi, raqamlari va materiallar hisoblagichi havolasini tekshiradi. Manba bermagan maydon ekranda chiqmaydi. Birinchi to‘liq aylanish o‘n soatgacha davom etadi.
 - `/admin` dagi **Personaj yoki Arc profili** orqali rol, o‘zbekcha hikoya va yig‘ma tavsiyasini yozing. Ular manbadan olib kelinadigan texnik ma’lumotlardan alohida saqlanadi.
 - **Banner yoki tadbir** bo‘limida rasmiy manba havolasi va Toshkent vaqtidagi sanalarni kiriting. Bosh sahifa holatni avtomatik hisoblaydi. Dastlabki 1.5 taqvimi `worker/banners.json` ichida, aynan shu nom bilan panelda yaratilgan yozuv uning o‘rnida ko‘rinadi.
+
+## NTEUZB Assistant bilan bog‘lanish (Content API)
+
+Sayt endi Telegram bot, Mini App va yangi boshqaruv markazi uchun ma’lumot beradi. Barcha kontent avvalgidek
+**Netlify Blobs** dagi `nteuzb-content` do‘konida qoladi — ikkinchi kontent tizimi yo‘q.
+
+- Ochiq JSON: `/api/content/v1/news.json`, `promocodes.json`, `videos.json`, `missions.json`,
+  `catalog/characters.json`, `catalog/arcs.json`, `game.json`. Ular HTML sahifalar ishlatadigan funksiyalardan quriladi.
+- Yozish, admin ro‘yxatlari va sinxronizatsiyani qo‘lda ishga tushirish faqat imzolangan so‘rov bilan ishlaydi.
+  Buning uchun Netlify’da **`CONTENT_API_SECRET`** (kamida 32 belgi) o‘zgaruvchisini qo‘shing va aynan shu qiymatni
+  API serveriga ham bering. Qo‘shgandan keyin qayta deploy qiling.
+- Yangi boshqaruv markazi ham shu saytning `NTE_ADMIN_PASSWORD` paroli bilan ochiladi.
+- `sync-news`, `sync-catalog`, `sync-catalog-facts` jadvallari o‘zgarmadi. Ular endi `netlify/lib/sync-jobs.mjs` ni
+  ishlatadi, natijani `sync-status/*` ga yozadi va bir vaqtda ikki marta ishga tushmaydi.
+- Lokal tekshirish: `npm test`. Lokal server: `node scripts/build.mjs && node scripts/local-server.mjs --port 8888`.
