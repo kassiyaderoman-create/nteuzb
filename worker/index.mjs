@@ -319,7 +319,7 @@ async function optionalRecords(env, kind) {
   }
 }
 
-async function bannerCalendar(env) {
+async function bannerData(env) {
   const now = Date.now();
   const manual = await optionalRecords(env, "banners");
   const overridden = new Set(manual.map(item => normalizeSearch(item.title)));
@@ -334,6 +334,11 @@ async function bannerCalendar(env) {
   const statusOrder = {"Faol": 0, "Tez orada": 1, "Tugagan": 2};
   banners.sort((a,b) => statusOrder[a.status] - statusOrder[b.status] ||
     (a.status === "Tugagan" ? b.end - a.end : a.start - b.start));
+  return banners;
+}
+
+async function bannerCalendar(env) {
+  const banners = await bannerData(env);
   const format = new Intl.DateTimeFormat("uz-UZ", {
     timeZone: "Asia/Tashkent", day: "numeric", month: "long", year: "numeric", hour: "2-digit", minute: "2-digit",
   });
@@ -617,9 +622,225 @@ async function searchHome(rawQuery, env) {
   });
 }
 
+// ---------------------------------------------------------------------------
+// Content API (/api/content/v1/*)
+// Read-only JSON views of the same data the HTML pages render, for the
+// NTEUZB Assistant backend (bot, Mini App, admin). Netlify Blobs stays the
+// single source of truth. Write and admin reads require an HMAC signature
+// made with CONTENT_API_SECRET (server-to-server only, never in a browser).
+// ---------------------------------------------------------------------------
+
+const contentPrefix = "/api/content/v1/";
+const signatureWindowMs = 5 * 60 * 1000;
+const maxContentBody = 16384;
+
+function contentJson(data, status = 200, cache = "public, max-age=60") {
+  return new Response(JSON.stringify(data), {
+    status,
+    headers: {"content-type": "application/json; charset=utf-8", "cache-control": cache, "x-content-type-options": "nosniff"},
+  });
+}
+
+const contentError = (status, code, message) => contentJson({error: {code, message}}, status, "no-store");
+
+async function sha256Hex(data) {
+  const bytes = typeof data === "string" ? new TextEncoder().encode(data) : data;
+  return [...new Uint8Array(await crypto.subtle.digest("SHA-256", bytes))]
+    .map(byte => byte.toString(16).padStart(2, "0")).join("");
+}
+
+// Signature = hex(HMAC-SHA256(secret, METHOD \n PATH+QUERY \n TIMESTAMP_MS \n sha256hex(body)))
+export async function verifyContentSignature(request, secret, body = "") {
+  if (typeof secret !== "string" || secret.length < 32) return false;
+  const timestamp = request.headers.get("x-content-timestamp") ?? "";
+  const signature = request.headers.get("x-content-signature") ?? "";
+  if (!/^\d{13}$/.test(timestamp) || !/^[a-f0-9]{64}$/.test(signature)) return false;
+  if (Math.abs(Date.now() - Number(timestamp)) > signatureWindowMs) return false;
+  const url = new URL(request.url);
+  const message = request.method + "\n" + url.pathname + url.search + "\n" + timestamp + "\n" + await sha256Hex(body);
+  const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(secret), {name: "HMAC", hash: "SHA-256"}, false, ["verify"]);
+  const bytes = new Uint8Array(signature.match(/../g).map(pair => parseInt(pair, 16)));
+  return crypto.subtle.verify("HMAC", key, bytes, new TextEncoder().encode(message));
+}
+
+export async function readLimitedBody(request, limit = maxContentBody) {
+  const reader = request.body?.getReader();
+  const chunks = [];
+  let size = 0;
+  if (reader) {
+    for (;;) {
+      const {done, value} = await reader.read();
+      if (done) break;
+      size += value.byteLength;
+      if (size > limit) { await reader.cancel(); return null; }
+      chunks.push(value);
+    }
+  }
+  const joined = new Uint8Array(size);
+  let offset = 0;
+  for (const chunk of chunks) { joined.set(chunk, offset); offset += chunk.byteLength; }
+  return new TextDecoder().decode(joined);
+}
+
+const pick = (item, keys) => Object.fromEntries(keys.filter(key => item[key] !== undefined && item[key] !== null).map(key => [key, item[key]]));
+
+async function contentNews(env) {
+  const news = await loadNews(env);
+  return Promise.all(news.filter(item => safeUrl(item.url) || item.url?.startsWith("/")).map(async item => ({
+    id: (await sha256Hex(item.url)).slice(0, 16),
+    ...pick(item, ["title", "description", "label", "date", "url", "source", "image"]),
+  })));
+}
+
+async function contentPromos(env) {
+  const [manual, feed] = await Promise.all([optionalRecords(env, "promos"), env.BUCKET ? readNewsFeed(env.BUCKET, "telegram") : []]);
+  const seen = new Set();
+  const items = [];
+  for (const item of manual) {
+    seen.add(item.title.toUpperCase());
+    items.push({id: "admin-" + item.id, code: item.title, expiry: item.expiry || null, url: item.url, origin: "admin", created: item.created});
+  }
+  for (const item of feed) {
+    if (!item.promo?.title || seen.has(item.promo.title.toUpperCase())) continue;
+    seen.add(item.promo.title.toUpperCase());
+    items.push({id: "telegram-" + (await sha256Hex(item.url)).slice(0, 12), code: item.promo.title, expiry: item.promo.expiry, url: item.url, origin: "telegram", created: item.date});
+  }
+  return items;
+}
+
+async function contentVideos(env) {
+  const records = await optionalRecords(env, "videos");
+  const items = records.map(item => ({id: "admin-" + item.id, ...pick(item, ["title", "description", "url", "created"]), origin: "admin"}));
+  const seen = new Set(["https://www.youtube.com/watch?v=npFfF2iNJMY", ...items.map(item => item.url)]);
+  for (const item of env.BUCKET ? await readNewsFeed(env.BUCKET, "telegram") : []) {
+    if (!item.video || seen.has(item.video)) continue;
+    seen.add(item.video);
+    items.push({id: "telegram-" + (await sha256Hex(item.video)).slice(0, 12), title: item.title, description: item.description, url: item.video, created: item.date, origin: "telegram"});
+  }
+  return items;
+}
+
+async function contentCatalog(env, kind) {
+  const [items, data] = await Promise.all([loadCatalog(env, kind), profileData(env)]);
+  return items.map(item => {
+    const facts = data.facts.get(kind + "/" + item.id);
+    const local = data.local.get(profileKey(kind, item));
+    return {
+      ...pick(item, ["id", "title", "url", "markup"]),
+      icon: catalogIcon(item.icon) ? item.icon : undefined,
+      facts: facts ? pick(facts, ["rank", "element", "hp", "atk", "def", "critRate", "critDamage", "materialsUrl"]) : undefined,
+      notes: local ? pick(local, ["role", "story", "build"]) : undefined,
+      source: "https://nte.th.gl/db/" + kind + "/" + encodeURIComponent(item.id),
+    };
+  });
+}
+
+async function contentGame(env) {
+  const officialFeed = env.BUCKET ? await readNewsFeed(env.BUCKET, "official") : [];
+  const releases = [...officialFeed, ...curatedNews].filter(item =>
+    item.label === "Yangilanish" && item.date <= localDate() &&
+    item.url.startsWith("https://nte.perfectworld.com/") && /^(?:NTE )?\d+\.\d+/i.test(item.title));
+  const versions = releases.map(item => item.title.match(/\d+(?:\.\d+){1,2}/)?.[0]).filter(Boolean);
+  versions.sort((a, b) => b.localeCompare(a, "en", {numeric: true}));
+  const banners = (await bannerData(env)).map(item => ({
+    ...pick(item, ["title", "description", "url", "image", "imageAlt"]),
+    start: new Date(item.start).toISOString(), end: new Date(item.end).toISOString(),
+    status: {"Faol": "active", "Tez orada": "upcoming", "Tugagan": "ended"}[item.status],
+  }));
+  return {version: versions[0] ?? null, banners};
+}
+
+async function contentMissions(env) {
+  const community = (await optionalRecords(env, "missions")).map(item => pick(item, ["title", "url", "description"]));
+  return {quests: searchIndex.quests, guides: searchIndex.guides, videos: searchIndex.videos, community};
+}
+
+async function contentAdmin(request, env, url, path) {
+  if (!env.BUCKET) return contentError(503, "storage_unavailable", "Storage is not configured.");
+  const body = request.method === "POST" ? await readLimitedBody(request) : "";
+  if (body === null) return contentError(413, "too_large", "Request body is too large.");
+  if (!(await verifyContentSignature(request, env.CONTENT_API_SECRET, body))) {
+    return contentError(401, "bad_signature", "Request signature is missing or invalid.");
+  }
+  if (path === "admin/records" && request.method === "GET") {
+    const kind = url.searchParams.get("kind");
+    if (!kinds.includes(kind)) return contentError(400, "bad_kind", "Unknown content kind.");
+    return contentJson({items: await records(env.BUCKET, kind)}, 200, "no-store");
+  }
+  if (path === "admin/discovery" && request.method === "GET") {
+    return contentJson({items: (await readNewsFeed(env.BUCKET, "discovery")).filter(item => safeUrl(item.url))}, 200, "no-store");
+  }
+  if (path === "admin/status" && request.method === "GET") {
+    const jobs = (await env.BUCKET.list({prefix: "sync-status/"})).objects;
+    const status = await Promise.all(jobs.map(async ({key}) => (await env.BUCKET.get(key))?.json()));
+    const feeds = Object.fromEntries(await Promise.all(["official", "telegram", "steam", "discovery", "catalog-characters", "catalog-arcs", "catalog-facts"]
+      .map(async name => [name, (await readNewsFeed(env.BUCKET, name)).length])));
+    return contentJson({jobs: status.filter(Boolean), feeds}, 200, "no-store");
+  }
+  if (path === "admin/records" && request.method === "POST") {
+    let payload;
+    try { payload = JSON.parse(body); } catch { return contentError(400, "bad_json", "Body must be JSON."); }
+    return contentWrite(env, payload);
+  }
+  return contentError(404, "not_found", "Unknown content endpoint.");
+}
+
+// Same validation as the /admin HTML form (adminFields), so both admin panels
+// write identical records into the same Blobs store.
+async function contentWrite(env, payload) {
+  const {action, kind, id, mode} = payload ?? {};
+  if (!kinds.includes(kind) || !/^[a-f0-9-]{36}$/.test(id ?? "") || !["save", "delete"].includes(action)) {
+    return contentError(400, "bad_request", "kind, id (UUID) and action are required.");
+  }
+  const key = kind + "/" + id;
+  const previous = await env.BUCKET.get(key);
+  if (action === "delete") {
+    if (previous) await env.BUCKET.delete(key);
+    return contentJson({ok: true, id, deleted: Boolean(previous)}, 200, "no-store");
+  }
+  if (mode === "update" && !previous) return contentError(404, "not_found", "Record not found.");
+  if (mode === "create" && previous) {
+    return contentJson({ok: true, id, record: await previous.json(), replayed: true}, 200, "no-store");
+  }
+  const fieldsIn = payload.fields && typeof payload.fields === "object" ? payload.fields : {};
+  const form = new URLSearchParams();
+  for (const [name, value] of Object.entries(fieldsIn)) {
+    if (typeof value === "string" && value.length <= 4096) form.set(name, value);
+  }
+  const fields = await adminFields(kind, form, env, previous ? id : "");
+  if (typeof fields === "string") return contentError(422, "invalid_fields", fields);
+  const created = previous ? (await previous.json()).created : new Date().toISOString();
+  const record = {id, created, ...fields};
+  await env.BUCKET.put(key, JSON.stringify(record));
+  return contentJson({ok: true, id, record}, 200, "no-store");
+}
+
+async function contentApi(request, env, url) {
+  const path = url.pathname.slice(contentPrefix.length);
+  if (path.startsWith("admin/")) return contentAdmin(request, env, url, path);
+  if (!["GET", "HEAD"].includes(request.method)) return contentError(405, "method_not_allowed", "Only GET is allowed.");
+  const readers = {
+    "news.json": async () => ({items: await contentNews(env)}),
+    "promocodes.json": async () => ({items: await contentPromos(env), today: localDate()}),
+    "videos.json": async () => ({items: await contentVideos(env)}),
+    "missions.json": () => contentMissions(env),
+    "catalog/characters.json": async () => ({items: await contentCatalog(env, "characters")}),
+    "catalog/arcs.json": async () => ({items: await contentCatalog(env, "arcs")}),
+    "game.json": () => contentGame(env),
+  };
+  if (!Object.hasOwn(readers, path)) return contentError(404, "not_found", "Unknown content endpoint.");
+  try {
+    return contentJson({generatedAt: new Date().toISOString(), ...(await readers[path]())});
+  } catch (error) {
+    console.error("Content API failed:", path, error?.message);
+    return contentError(500, "content_unavailable", "Content could not be loaded.");
+  }
+}
+
 async function handleRequest(request, env) {
   const url = new URL(request.url);
   const path = url.pathname;
+  if (path.startsWith(contentPrefix)) return contentApi(request, env, url);
   const isAdmin = ["/admin", "/admin/", "/admin.html"].includes(path);
   if (isAdmin) return adminRequest(request, env, url);
 
