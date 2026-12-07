@@ -3,7 +3,8 @@
   "version": "1.0.0",
   "private": true,
   "scripts": {
-    "build": "node scripts/build-netlify.mjs"
+    "build": "node scripts/build-netlify.mjs",
+    "test": "node scripts/build.mjs && node --test --import ./tests/stubs/register.mjs tests/*.test.mjs"
   },
   "engines": {
     "node": ">=22"
