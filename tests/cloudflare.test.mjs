@@ -68,3 +68,22 @@ test("manual sync without a GitHub token says the jobs run on schedule", async (
   assert.equal(response.status, 409);
   assert.equal((await response.json()).skipped, true);
 });
+
+test("cron and manual sync start the GitHub workflow when a token is set", async () => {
+  const calls = [];
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = async (url, init) => { calls.push([String(url), JSON.parse(init.body)]); return new Response(null, {status: 204}); };
+  try {
+    const e = {...env(), GITHUB_SYNC_TOKEN: "t", GITHUB_REPOSITORY: "o/r"};
+    const waits = [];
+    await site.scheduled({}, e, {waitUntil: (p) => waits.push(p)});
+    await Promise.all(waits);
+    const manual = await site.fetch(signedRequest("https://x.test/api/content/v1/admin/sync",
+      {method: "POST", body: JSON.stringify({job: "news"}), secret}), e);
+    assert.equal(manual.status, 200);
+    assert.deepEqual(calls.map(([url, body]) => [url.endsWith("/repos/o/r/actions/workflows/sync.yml/dispatches"), body.inputs.job]),
+      [[true, "scheduled"], [true, "news"]]);
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+});
