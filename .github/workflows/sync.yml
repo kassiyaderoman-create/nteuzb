@@ -1,5 +1,10 @@
 # News, catalog and catalog facts for the Cloudflare site (replaces the Netlify scheduled functions).
 # Needs the repository secret CONTENT_API_SECRET and the repository variable SITE_URL.
+#
+# GitHub's own cron is unreliable for this repository (runs can be skipped or delayed by hours), so the
+# "loop" mode keeps the sync going without any extra token: one run syncs every 30 minutes for ~5.5 hours
+# and then starts the next loop run itself (GITHUB_TOKEN may start workflow_dispatch runs).
+# Start it once from the Actions tab: Run workflow → job = loop. Actions minutes are free for public repos.
 name: Sayt sinxronlash
 
 on:
@@ -8,20 +13,21 @@ on:
   workflow_dispatch:
     inputs:
       job:
-        description: "news, catalog, catalog-facts yoki scheduled"
+        description: "news, catalog, catalog-facts, scheduled yoki loop"
         default: scheduled
 
 permissions:
   contents: read
+  actions: write
 
 concurrency:
-  group: site-sync
+  group: site-sync-${{ inputs.job == 'loop' && 'loop' || 'once' }}
   cancel-in-progress: false
 
 jobs:
   sync:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 350
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -29,7 +35,22 @@ jobs:
           node-version: "22"
           cache: npm
       - run: npm ci
-      - run: node scripts/sync-remote.mjs "${{ inputs.job || 'scheduled' }}"
+      - name: Sync
         env:
           SITE_URL: ${{ vars.SITE_URL }}
           CONTENT_API_SECRET: ${{ secrets.CONTENT_API_SECRET }}
+          JOB: ${{ inputs.job || 'scheduled' }}
+        run: |
+          if [ "$JOB" != "loop" ]; then
+            node scripts/sync-remote.mjs "$JOB"
+            exit $?
+          fi
+          for round in $(seq 1 11); do
+            node scripts/sync-remote.mjs scheduled || echo "round $round failed, continuing"
+            [ "$round" -lt 11 ] && sleep 1800
+          done
+      - name: Start the next loop run
+        if: ${{ !cancelled() && inputs.job == 'loop' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run sync.yml --ref main -f job=loop
