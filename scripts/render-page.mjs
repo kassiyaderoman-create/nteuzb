@@ -18,8 +18,10 @@ const teamArticles = await readFile(new URL("../dist/jamoa-tuzish.html", import.
   .catch(() => []);
 
 function characterTeams(html) {
-  const slug = html.match(/<img class="wiki-portrait" src="\/assets\/characters\/([a-z0-9-]+)\.webp"/)?.[1];
-  if (!slug || html.includes('class="build-panel character-teams"')) return html;
+  // character pages carry the build panel ("starter-build") and their art under /assets/characters/<slug>.webp
+  const panel = html.match(/<section class="build-panel" aria-labelledby="starter-build">[\s\S]*?<\/section>/)?.[0];
+  const slug = html.match(/src="\/assets\/characters\/([a-z0-9-]+)\.webp"/)?.[1];
+  if (!panel || !slug || html.includes('class="build-panel character-teams"')) return html;
   const teams = teamArticles.filter((article) => article.includes('href="/personaj-' + slug + '.html"'))
     .map((article) => article.replace('<article class="build-panel">', '<article class="character-team">'));
   const tryLink = '<a class="button ' + (teams.length ? "secondary" : "primary") + '" href="/jamoa-tuzish.html?tarkib=' + slug +
@@ -27,7 +29,7 @@ function characterTeams(html) {
   const section = '<section class="build-panel character-teams" aria-labelledby="teams-title"><h2 id="teams-title">Mos jamoalar</h2>' +
     (teams.length ? teams.join("") : '<p>Bu personaj uchun tayyor jamoa hali qo‘shilmagan. Jamoa tuzuvchida o‘zingiz tarkib yig‘ib ko‘ring.</p>') +
     '<div class="actions">' + tryLink + '<a class="text-link" href="/jamoa-tuzish.html">Barcha tayyor jamoalar</a></div></section>\n';
-  return html.replace('<img class="wiki-portrait"', () => section + '<img class="wiki-portrait"');
+  return html.replace(panel, () => panel + "\n" + section);
 }
 
 export function renderPage(html) {
