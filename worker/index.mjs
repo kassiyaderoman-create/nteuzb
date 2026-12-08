@@ -135,12 +135,24 @@ function localDate() {
   return new Intl.DateTimeFormat("sv-SE", {timeZone: "Asia/Tashkent"}).format(new Date());
 }
 
+// "5 kun", "3 soat" — how long until a moment (for promo codes and banners)
+function timeLeft(ms) {
+  if (ms <= 0) return "";
+  const hours = Math.floor(ms / 3600000);
+  if (hours >= 48) return Math.floor(hours / 24) + " kun";
+  if (hours >= 1) return hours + " soat";
+  return "bir soatdan kam";
+}
+
 function promoPage(items) {
   const today = localDate();
   const cards = items.map((item) => {
     const expired = item.expiry && item.expiry < today;
+    // the code works until the end of its last day, Tashkent time
+    const left = item.expiry && !expired ? timeLeft(parseTashkentTime(item.expiry + "T23:59") - Date.now()) : "";
+    const leftNote = left ? ' <strong class="promo-left">· ' + (left.endsWith("soat") || left === "bir soatdan kam" ? left + " qoldi" : "yana " + left) + '</strong>' : "";
     return '<article class="promo-item"><h2><code>' + htmlEscape(item.title) + '</code></h2>' +
-      '<p>' + (expired ? 'Muddati tugagan' : item.expiry ? 'Amal qilish muddati ' + htmlEscape(item.expiry) + ' · Toshkent vaqti' : 'Amal qilish muddati ko‘rsatilmagan') + '</p>' +
+      '<p>' + (expired ? 'Muddati tugagan' : item.expiry ? 'Amal qilish muddati ' + htmlEscape(item.expiry.split("-").reverse().join(".")) + ' · Toshkent vaqti' + leftNote : 'Amal qilish muddati ko‘rsatilmagan') + '</p>' +
       '<div class="actions">' + (expired ? '' : '<button type="button" class="button primary" data-copy="' + htmlEscape(item.title) + '">Koddan nusxa olish</button>') +
       '<a class="button secondary" href="' + htmlEscape(item.url) + '">Manbani ochish</a></div></article>';
   });
@@ -346,6 +358,7 @@ async function bannerCalendar(env) {
   const cards = banners.slice(0, 8).map(item => '<article class="panel banner-card">' +
     (item.image ? '<img class="banner-art" src="' + htmlEscape(item.image) + '" alt="' + htmlEscape(item.imageAlt) +
       '" loading="lazy" decoding="async">' : '') + '<p class="banner-state">' + item.status +
+    (item.status === "Faol" ? ' · tugashiga ' + timeLeft(item.end - Date.now()) : item.status === "Tez orada" ? ' · boshlanishiga ' + timeLeft(item.start - Date.now()) : '') +
     '</p><h3>' + htmlEscape(item.title) + '</h3><p>' + htmlEscape(item.description) +
     '</p><dl><dt>Boshlanishi</dt><dd>' + date(item.start) + '</dd><dt>Tugashi</dt><dd>' + date(item.end) +
     '</dd></dl><a class="text-link" href="' + htmlEscape(item.url) + '">E’lonni ochish</a></article>');
@@ -588,7 +601,7 @@ async function searchHome(rawQuery, env) {
   const template = (await homeTemplate(env)).replace('placeholder="Masalan, Adler, Umbrella yoki Record Shop" value=""',
     () => 'placeholder="Masalan, Adler, Umbrella yoki Record Shop" value="' + htmlEscape(input) + '"');
   const fallback = "/missiyalar.html?q=" + encodeURIComponent(input);
-  let markup = '<p role="status">Qidirish uchun personaj, Arc yoki missiya nomini yozing.</p>';
+  let markup = '<p role="status">Qidirish uchun personaj, Arc, missiya, yangilik yoki promokod nomini yozing.</p>';
   if (query) {
     let communityVideos = [];
     if (env.BUCKET) {
@@ -604,11 +617,18 @@ async function searchHome(rawQuery, env) {
     }));
     const missionItems = [...illustrated, ...communityVideos, ...searchIndex.videos, ...searchIndex.quests]
       .map((item) => ({...item, url: "/missiyalar.html?q=" + encodeURIComponent(item.title)}));
-    const [characters, arcs] = await Promise.all([loadCatalog(env, "characters"), loadCatalog(env, "arcs")]);
+    const [characters, arcs, news, promos] = await Promise.all([loadCatalog(env, "characters"), loadCatalog(env, "arcs"),
+      loadNews(env), contentPromos(env).catch(() => [])]);
+    const today = localDate();
+    const promoItems = promos.filter((item) => !item.expiry || item.expiry >= today)
+      .map((item) => ({title: item.code, url: "/promokodlar.html"}));
+    const newsItems = news.map((item) => ({title: item.title, aliases: [item.description || ""], url: item.url}));
     const groups = [
       ["Personajlar", searchGroup(characters, query)],
       ["Arclar", searchGroup(arcs, query)],
+      ["Promokodlar", searchGroup(promoItems, query)],
       ["Missiyalar va yechimlar", searchGroup(missionItems, query)],
+      ["Yangiliklar", searchGroup(newsItems, query)],
     ];
     markup = groups.filter(([, items]) => items.length).map(([title, items]) =>
       '<section class="home-result-group"><h3>' + title + '</h3><ul>' +
