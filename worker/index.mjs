@@ -434,8 +434,22 @@ function newsCards(news) {
   }).join("") + '</div>';
 }
 
+// "Hozir o‘yinda" strip in the home hero: active banners (or the next ones) with time left.
+function liveStrip(banners) {
+  const active = banners.filter((item) => item.status === "Faol");
+  const shown = (active.length ? active : banners.filter((item) => item.status === "Tez orada")).slice(0, 3);
+  if (!shown.length) return "";
+  const now = Date.now();
+  return '<div class="hero-live"><span class="hero-live-label">' + (active.length ? "Hozir o‘yinda" : "Tez orada") + '</span>' +
+    shown.map((item) => '<a class="hero-live-item" href="#bannerlar">' +
+      (item.image ? '<img src="' + htmlEscape(item.image) + '" alt="" width="44" height="44" loading="lazy" decoding="async">' : '') +
+      '<span><strong>' + htmlEscape(item.title) + '</strong><small>' +
+      (item.status === "Faol" ? "tugashiga " + timeLeft(item.end - now) : "boshlanishiga " + timeLeft(item.start - now)) +
+      '</small></span></a>').join("") + '</div>';
+}
+
 async function homeTemplate(env) {
-  const [news, calendar] = await Promise.all([loadNews(env), bannerCalendar(env)]);
+  const [news, calendar, banners] = await Promise.all([loadNews(env), bannerCalendar(env), bannerData(env)]);
   const featured = news.find((item) => item.label === "Yangilanish");
   const highlight = featured ? '<article class="news-highlight">' +
     (featured.image ? '<img src="' + htmlEscape(featured.image) + '" alt="" width="970" height="546" loading="lazy">' : '') +
@@ -444,7 +458,8 @@ async function homeTemplate(env) {
     '">Yangilanish tafsilotlari</a></div></article>' : "";
   return assets["/index.html"][1].replace("<!-- HOME_NEWS -->",
     () => highlight + newsCards(news.filter((item) => item !== featured).slice(0, 4)))
-    .replace("<!-- BANNER_CALENDAR -->", () => calendar);
+    .replace("<!-- BANNER_CALENDAR -->", () => calendar)
+    .replace("<!-- HOME_LIVE -->", () => liveStrip(banners));
 }
 
 function normalizeSearch(text) {
