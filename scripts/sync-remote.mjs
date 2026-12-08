@@ -20,6 +20,7 @@ let failed = 0;
 for (const name of names) {
   const status = await runJob(store, name, requested === "scheduled" ? "schedule" : "manual");
   console.log(JSON.stringify(status));
-  if (!status.ok && !status.skipped) failed++;
+  // One source being down (e.g. Google News) is not a failed run: the other sources were saved.
+  if (status.error) failed++;
 }
 process.exit(failed === names.length ? 1 : 0);
