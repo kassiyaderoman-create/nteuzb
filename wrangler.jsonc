@@ -1,6 +1,7 @@
 // Cloudflare Workers deploy for nteuzb. Build: `npm run build` (writes .netlify-site/), deploy: `npx wrangler deploy`.
 // Secrets (Cloudflare dashboard → Worker → Settings → Variables and Secrets): NTE_ADMIN_PASSWORD, CONTENT_API_SECRET,
-// optional GITHUB_SYNC_TOKEN (lets the admin panel's "run now" start the sync workflow).
+// GITHUB_SYNC_TOKEN (fine-grained token, "Actions: read and write" on this repo): the cron below and the admin
+// panel's "run now" start the sync workflow with it.
 {
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "nteuzb",
@@ -24,5 +25,6 @@
     { "binding": "DB", "database_name": "nteuzb-content", "database_id": "73751c57-7323-4b12-bc9d-06842112a89c" }
   ],
   "vars": { "GITHUB_REPOSITORY": "kassiyaderoman-create/nteuzb" },
+  "triggers": { "crons": ["3,33 * * * *"] },
   "observability": { "enabled": true }
 }
