@@ -45,6 +45,9 @@ test("static files go to the assets binding, pages and the Content API to the wo
   const home = await site.fetch(new Request("https://x.test/"), e);
   assert.equal(home.status, 200);
   assert.match(home.headers.get("content-type"), /text\/html/);
+  const html = await home.text();
+  assert.match(html, /<meta property="og:image" content="https:\/\/x\.test\/assets\/hero\.webp">/);
+  assert.ok(home.headers.get("content-security-policy"), "security headers kept");
 });
 
 test("signed store endpoint reads and writes allowed keys only", async () => {
