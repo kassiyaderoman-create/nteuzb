@@ -56,7 +56,10 @@ def icon(data: bytes) -> bytes:
 
 def card(data: bytes) -> bytes:
     image = load(data)
-    box = image.getchannel("A").point(lambda a: 255 if a > 8 else 0).getbbox()
+    # the cards are the illustration on the left with an empty (transparent or black) band on the right: trim it
+    visible = Image.eval(image.convert("RGB").convert("L"), lambda v: 255 if v > 14 else 0)
+    alpha = image.getchannel("A").point(lambda a: 255 if a > 8 else 0)
+    box = Image.composite(visible, Image.new("L", image.size, 0), alpha).getbbox()
     if not box:
         raise ValueError("empty card")
     image = image.crop(box)
