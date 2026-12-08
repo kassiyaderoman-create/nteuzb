@@ -11,8 +11,27 @@ const templates = Object.fromEntries(await Promise.all(
   ])
 ));
 
+// Ready-made teams from the team page (dist/jamoa-tuzish.html), shown on each character page
+// that is part of one; other characters get a link to try them in the team builder.
+const teamArticles = await readFile(new URL("../dist/jamoa-tuzish.html", import.meta.url), "utf8")
+  .then((page) => page.match(/<article class="build-panel"><h3>[\s\S]*?<\/article>/g) ?? [])
+  .catch(() => []);
+
+function characterTeams(html) {
+  const slug = html.match(/<img class="wiki-portrait" src="\/assets\/characters\/([a-z0-9-]+)\.webp"/)?.[1];
+  if (!slug || html.includes('class="build-panel character-teams"')) return html;
+  const teams = teamArticles.filter((article) => article.includes('href="/personaj-' + slug + '.html"'))
+    .map((article) => article.replace('<article class="build-panel">', '<article class="character-team">'));
+  const tryLink = '<a class="button ' + (teams.length ? "secondary" : "primary") + '" href="/jamoa-tuzish.html?tarkib=' + slug +
+    '#team-builder">Jamoa tuzuvchida sinash</a>';
+  const section = '<section class="build-panel character-teams" aria-labelledby="teams-title"><h2 id="teams-title">Mos jamoalar</h2>' +
+    (teams.length ? teams.join("") : '<p>Bu personaj uchun tayyor jamoa hali qo‘shilmagan. Jamoa tuzuvchida o‘zingiz tarkib yig‘ib ko‘ring.</p>') +
+    '<div class="actions">' + tryLink + '<a class="text-link" href="/jamoa-tuzish.html">Barcha tayyor jamoalar</a></div></section>\n';
+  return html.replace('<img class="wiki-portrait"', () => section + '<img class="wiki-portrait"');
+}
+
 export function renderPage(html) {
-  return html.replace(
+  return characterTeams(html).replace(
     /<!-- (SITE_HEADER|SITE_FOOTER|LEARNING_NAV)(?: (\/[^ :]*):(page|true))? -->/g,
     (_, name, path, state) => {
       const template = templates[name];
