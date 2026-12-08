@@ -1,0 +1,28 @@
+// Cloudflare Workers deploy for nteuzb. Build: `npm run build` (writes .netlify-site/), deploy: `npx wrangler deploy`.
+// Secrets (Cloudflare dashboard → Worker → Settings → Variables and Secrets): NTE_ADMIN_PASSWORD, CONTENT_API_SECRET,
+// optional GITHUB_SYNC_TOKEN (lets the admin panel's "run now" start the sync workflow).
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "nteuzb",
+  "main": "cloudflare/index.mjs",
+  "compatibility_date": "2026-11-01",
+  "workers_dev": true,
+  "preview_urls": false,
+  "assets": {
+    "directory": ".netlify-site/public",
+    "binding": "ASSETS",
+    "html_handling": "none",
+    "not_found_handling": "none",
+    "run_worker_first": [
+      "/", "/index.html", "/admin", "/admin/", "/admin.html",
+      "/yangiliklar.html", "/videolar.html", "/jamoa.html", "/personajlar.html", "/arclar.html", "/katalog.html",
+      "/personaj-*", "/promokodlar", "/promokodlar/", "/promokodlar.html",
+      "/missiya-videolari.json", "/reyting-versiyasi.json", "/api/content/v1/*"
+    ]
+  },
+  "d1_databases": [
+    { "binding": "DB", "database_name": "nteuzb-content", "database_id": "73751c57-7323-4b12-bc9d-06842112a89c" }
+  ],
+  "vars": { "GITHUB_REPOSITORY": "kassiyaderoman-create/nteuzb" },
+  "observability": { "enabled": true }
+}
