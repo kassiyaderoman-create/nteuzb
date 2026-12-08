@@ -1,0 +1,28 @@
+# Downloads the official high-resolution character art and commits it to dist/assets/characters.
+# Run it from the Actions tab ("Run workflow"). See scripts/update-official-art.py.
+name: Rasmiy personaj rasmlari (yuqori sifat)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install "pillow>=11"
+      - run: python scripts/update-official-art.py
+      - name: Commit the new pictures
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add dist/assets/characters
+          if git diff --cached --quiet; then echo "Nothing changed"; exit 0; fi
+          git commit -m "Higher-resolution official character art"
+          git push
