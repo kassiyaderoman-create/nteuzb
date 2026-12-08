@@ -95,6 +95,26 @@ async function manualSync(request, env, secret) {
     error: ok ? undefined : "GitHub Actions ishga tushmadi (" + response.status + ")."}, ok ? 200 : 502);
 }
 
+const escapeAttr = (value) => value.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
+
+// Open Graph tags for the pages the worker renders (the static pages get them at build time),
+// so links shared in Telegram show a title, text and picture.
+export async function withShareTags(response, url) {
+  if (!(response.headers.get("content-type") || "").startsWith("text/html") || url.pathname.startsWith("/admin")) return response;
+  const html = await response.text();
+  const headers = new Headers(response.headers);
+  headers.delete("content-length");
+  const init = {status: response.status, statusText: response.statusText, headers};
+  if (html.includes('property="og:title"')) return new Response(html, init);
+  const title = html.match(/<title>([^<]*)<\/title>/)?.[1] ?? "nteuzb";
+  const description = html.match(/<meta name="description" content="([^"]*)"/)?.[1] ?? "";
+  const tags = [["og:type", "website"], ["og:site_name", "nteuzb"], ["og:locale", "uz_UZ"], ["og:title", title],
+    ["og:description", description], ["og:url", url.origin + url.pathname], ["og:image", url.origin + "/assets/hero.webp"]]
+    .map(([property, content]) => `<meta property="${property}" content="${escapeAttr(content)}">`)
+    .concat('<meta name="twitter:card" content="summary_large_image">').join("\n");
+  return new Response(html.replace("</title>", "</title>\n" + tags), init);
+}
+
 export default {
   // Cron Trigger (wrangler.jsonc): every 30 minutes start the "scheduled" sync run in GitHub Actions.
   async scheduled(_event, env, ctx) {
@@ -112,6 +132,7 @@ export default {
     const bucket = d1Bucket(env.DB);
     if (path === "/api/content/v1/admin/store") return rawStore(request, bucket, content);
     if (path === "/api/content/v1/admin/sync") return manualSync(request, env, content);
-    return worker.fetch(request, {BUCKET: bucket, netlify: true, NTE_ADMIN_PASSWORD: password, CONTENT_API_SECRET: content});
+    const response = await worker.fetch(request, {BUCKET: bucket, netlify: true, NTE_ADMIN_PASSWORD: password, CONTENT_API_SECRET: content});
+    return withShareTags(response, url);
   },
 };
