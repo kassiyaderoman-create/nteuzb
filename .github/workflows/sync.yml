@@ -1,0 +1,35 @@
+# News, catalog and catalog facts for the Cloudflare site (replaces the Netlify scheduled functions).
+# Needs the repository secret CONTENT_API_SECRET and the repository variable SITE_URL.
+name: Sayt sinxronlash
+
+on:
+  schedule:
+    - cron: "7,37 * * * *"
+  workflow_dispatch:
+    inputs:
+      job:
+        description: "news, catalog, catalog-facts yoki scheduled"
+        default: scheduled
+
+permissions:
+  contents: read
+
+concurrency:
+  group: site-sync
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+      - run: npm ci
+      - run: node scripts/sync-remote.mjs "${{ inputs.job || 'scheduled' }}"
+        env:
+          SITE_URL: ${{ vars.SITE_URL }}
+          CONTENT_API_SECRET: ${{ secrets.CONTENT_API_SECRET }}
