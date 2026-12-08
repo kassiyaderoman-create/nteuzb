@@ -63,8 +63,19 @@ async function rawStore(request, bucket, secret) {
   return json({error: {code: "bad_op"}}, 400);
 }
 
-// The assistant admin panel's "run now" button: starts the GitHub Actions sync workflow
-// when a GitHub token is configured (GITHUB_SYNC_TOKEN, optional).
+// Starts the GitHub Actions sync workflow (needs GITHUB_SYNC_TOKEN: a fine-grained token with
+// "Actions: read and write" on this repository). Used by the admin "run now" button and the cron below,
+// because GitHub's own schedule can be delayed by hours.
+function dispatchSync(env, job) {
+  return fetch(`https://api.github.com/repos/${env.GITHUB_REPOSITORY}/actions/workflows/sync.yml/dispatches`, {
+    method: "POST",
+    headers: {"authorization": "Bearer " + env.GITHUB_SYNC_TOKEN, "accept": "application/vnd.github+json",
+      "user-agent": "nteuzb-site", "content-type": "application/json"},
+    body: JSON.stringify({ref: "main", inputs: {job}}),
+  });
+}
+
+// The assistant admin panel's "run now" button.
 async function manualSync(request, env, secret) {
   if (request.method !== "POST") return json({error: {code: "method_not_allowed"}}, 405);
   const body = await readLimitedBody(request, 1024);
@@ -78,18 +89,21 @@ async function manualSync(request, env, secret) {
     return json({job: name, trigger: "manual", ok: false, skipped: true, reason: "scheduled_only",
       error: "Sinxronlash GitHub Actions jadvali bo‘yicha ishlaydi.", startedAt: started}, 409);
   }
-  const response = await fetch(`https://api.github.com/repos/${env.GITHUB_REPOSITORY}/actions/workflows/sync.yml/dispatches`, {
-    method: "POST",
-    headers: {"authorization": "Bearer " + env.GITHUB_SYNC_TOKEN, "accept": "application/vnd.github+json",
-      "user-agent": "nteuzb-site", "content-type": "application/json"},
-    body: JSON.stringify({ref: "main", inputs: {job: name}}),
-  });
+  const response = await dispatchSync(env, name);
   const ok = response.status === 204;
   return json({job: name, trigger: "manual", ok, queued: ok, failed: [], startedAt: started,
     error: ok ? undefined : "GitHub Actions ishga tushmadi (" + response.status + ")."}, ok ? 200 : 502);
 }
 
 export default {
+  // Cron Trigger (wrangler.jsonc): every 30 minutes start the "scheduled" sync run in GitHub Actions.
+  async scheduled(_event, env, ctx) {
+    if (!env.GITHUB_SYNC_TOKEN || !env.GITHUB_REPOSITORY) return;
+    ctx.waitUntil(dispatchSync(env, "scheduled").then((response) => {
+      if (response.status !== 204) console.error("Sync dispatch failed:", response.status);
+    }));
+  },
+
   async fetch(request, env) {
     const url = new URL(request.url);
     const path = url.pathname;
