@@ -176,6 +176,7 @@ main:not(:has(.hero)) h1{font-size:clamp(2.8rem,6vw,5.1rem);margin-top:.55rem}
 .edit-form input{min-width:0;width:100%;min-height:44px;background:var(--surface);border:1px solid var(--line);border-radius:.5rem;color:var(--text);font:inherit;padding:.45rem .65rem}
 .edit-form .actions{grid-column:1/-1}
 .promo-item code{font-size:.78em;color:var(--lime);overflow-wrap:anywhere}
+.promo-left{color:var(--lime);font-weight:700}
 #copy-status:not(:empty){color:var(--lime);margin-block:.75rem}
 @media(max-width:620px){.edit-form{grid-template-columns:1fr}}
 
