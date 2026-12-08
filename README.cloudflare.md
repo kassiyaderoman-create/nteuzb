@@ -11,7 +11,7 @@ statik fayllar cheksiz).
 - **Maxfiy qiymatlar** (Worker → Settings → Variables and Secrets): `NTE_ADMIN_PASSWORD` (≥24 belgi),
   `CONTENT_API_SECRET` (≥32 belgi, Render'dagi bilan bir xil). Ixtiyoriy: `GITHUB_SYNC_TOKEN` — admin paneldagi
   "hozir ishga tushirish" tugmasi GitHub Actions'ni ishga tushira olishi uchun.
-- **Yangiliklar va katalog sinxronlash:** `.github/workflows/sync.yml` har 30 daqiqada ishlaydi
+- **Yangiliklar va katalog sinxronlash:** `.github/workflows/sync.yml` "loop" rejimida har 30 daqiqada ishlaydi (bir marta qo‘lda `job = loop` bilan ishga tushiriladi, keyin o‘zini o‘zi davom ettiradi)
   (yangiliklar har 30 daqiqada, katalog tafsilotlari har soatda, katalog har 2 soatda). Unga GitHub'da
   `CONTENT_API_SECRET` (secret) va `SITE_URL` (variable) kerak. Ishlar `netlify/lib/sync-jobs.mjs` dagi
   o'sha kod, saqlash esa imzolangan `/api/content/v1/admin/store` orqali.
