@@ -635,3 +635,21 @@ main:not(:has(.hero)) h1{font-size:clamp(2.8rem,6vw,5.1rem);margin-top:.55rem}
 .tier-character{display:inline-flex;align-items:center;gap:.5rem}
 .tier-character img{object-fit:contain;border-radius:.4rem}
 @media(max-width:540px){.preset-people{grid-template-columns:repeat(2,minmax(0,1fr))}.ranking-table th,.ranking-table td{padding:.4rem}.tier-character img{display:none}}
+.character-teams .character-team{border-top:1px solid var(--line);padding-top:1rem;margin-top:1rem}
+.character-teams .character-team:first-of-type{border-top:0;padding-top:0}
+.character-teams .character-team h3{margin:0 0 .6rem}
+.character-teams > .actions{margin-top:1rem;display:flex;flex-wrap:wrap;gap:.75rem;align-items:center}
+.hero-live{display:flex;flex-wrap:wrap;align-items:center;gap:.6rem;margin-top:1.4rem}
+.hero-live-label{display:inline-flex;align-items:center;gap:.45rem;font-size:.78rem;font-weight:800;letter-spacing:.06em;text-transform:uppercase;color:var(--lime)}
+.hero-live-label::before{content:"";width:.55rem;height:.55rem;border-radius:50%;background:var(--lime);box-shadow:0 0 0 0 var(--lime);animation:live-pulse 2s infinite}
+@keyframes live-pulse{70%{box-shadow:0 0 0 .5rem transparent}100%{box-shadow:0 0 0 0 transparent}}
+@media (prefers-reduced-motion:reduce){.hero-live-label::before{animation:none}}
+.hero-live-item{display:flex;align-items:center;gap:.55rem;padding:.35rem .8rem .35rem .35rem;border:1px solid var(--line);border-radius:999px;background:color-mix(in srgb,var(--panel) 82%,transparent);backdrop-filter:blur(6px);text-decoration:none;color:inherit}
+.hero-live-item:hover{border-color:var(--lime)}
+.hero-live-item img{width:44px;height:44px;border-radius:50%;object-fit:cover;object-position:88% 12%;background:var(--bg)}
+.hero-live-item strong{display:block;font-size:.9rem;line-height:1.2}
+.hero-live-item small{display:block;color:var(--muted);font-size:.75rem}
+.subscribe{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:1rem;margin-block:2.5rem 0;padding:clamp(1rem,3vw,1.6rem);border:1px solid var(--line);border-radius:1rem;background:var(--panel)}
+.subscribe h2{font-size:clamp(1.3rem,3vw,1.8rem);margin:0 0 .3rem}
+.subscribe p{margin:0;color:var(--muted)}
+.subscribe .actions{display:flex;flex-wrap:wrap;gap:.6rem}
